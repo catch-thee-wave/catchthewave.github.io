@@ -1,0 +1,1854 @@
+```html
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sliding Pipe Puzzle 4x4</title>
+  <style>
+    :root {
+      --outer-bg: #DFEEFB;
+      --outer-frame: #4593D1;
+      --board-bg: #2B547E;
+      --tile-blue: #A9CEEC;
+      --tile-white: #FFFFFF;
+      --tile-white-edge: #DCEAF6;
+      --pipe-blue: #4593D1;
+      --pipe-flow: #74C2FA;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100vh;
+      background-color: var(--outer-bg);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-x: hidden;
+    }
+
+    /* Kontainer utama permainan */
+    .game-shell {
+      width: 100%;
+      max-width: 540px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    /* Bilah atas bersih: Tombol Restart tanpa background & penghitung langkah */
+    .top-hud {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 2px;
+      gap: 12px;
+    }
+
+    .reset-icon-btn {
+      width: 50px;
+      height: 50px;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+      padding: 0;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .reset-icon-btn:hover {
+      transform: scale(1.08);
+      filter: brightness(1.04);
+    }
+
+    .reset-icon-btn:active {
+      transform: scale(0.92) rotate(-20deg);
+    }
+
+    .reset-icon-btn img,
+    .reset-icon-btn .svg-fallback {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: transparent;
+    }
+
+    .reset-blend-fallback {
+      mix-blend-mode: multiply;
+    }
+
+    .moves-badge {
+      background: #FFFFFF;
+      color: #1E446B;
+      border: 2px solid #9CC7E8;
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 12px rgba(43, 84, 126, 0.1);
+    }
+
+    .moves-badge span {
+      color: #4593D1;
+      font-variant-numeric: tabular-nums;
+      font-size: 1.05rem;
+    }
+
+    /* Bingkai luar biru #4593D1 (8px) sesuai referensi PDF */
+    .outer-frame {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background-color: var(--board-bg);
+      border: 8px solid var(--outer-frame);
+      border-radius: 18px;
+      box-shadow: 0 14px 32px rgba(43, 84, 126, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* Papan dalam 4x4 berwarna biru tua gelap (#2B547E) */
+    .board-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background-color: var(--board-bg);
+      padding: 4px;
+      overflow: hidden;
+    }
+
+    .grid-slots {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Setiap ubin 4x4 dengan pembatas tipis 2px */
+    .tile {
+      position: absolute;
+      width: calc(25% - 2px);
+      height: calc(25% - 2px);
+      border-radius: 10px;
+      transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                  top 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.14s ease;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    /* Ubin geser biru pastel (#A9CEEC) */
+    .tile-movable {
+      background-color: var(--tile-blue);
+      box-shadow: inset 0 -2px 0 rgba(32, 66, 100, 0.18), 0 1px 3px rgba(32, 66, 100, 0.24);
+      cursor: pointer;
+      z-index: 2;
+    }
+
+    .tile-movable.can-slide:hover {
+      filter: brightness(1.03);
+    }
+
+    .tile-movable.can-slide:active {
+      transform: scale(0.97);
+    }
+
+    /* Ubin terkunci putih (#FFFFFF) untuk Start (0,0) & Aquarium (3,2) */
+    .tile-fixed {
+      background-color: var(--tile-white);
+      box-shadow: inset 0 -2px 0 var(--tile-white-edge), 0 1px 3px rgba(32, 66, 100, 0.22);
+      cursor: default;
+      z-index: 3;
+    }
+
+    .tile svg,
+    .svg-fallback {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Susunan layer presisi pada ubin Start & Finish agar pipa #4593D1 (25px) selalu seragam */
+    .fixed-tile-stack {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    .layer-base-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    .tile-asset-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Overlay jalur pipa #4593D1 setebal 25px di atas aset Start & Finish agar identik 100% dengan ubin geser */
+    .layer-pipe-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    /* Mangkuk akuarium SVG di tengah ubin Finish */
+    .layer-bowl-foreground {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    /* Aliran arus cahaya halus di dalam pipa saat tersambung penuh */
+    @keyframes waterCurrentDash {
+      to {
+        stroke-dashoffset: -48;
+      }
+    }
+
+    .pipe-flow-stream {
+      stroke-dasharray: 12 12;
+      animation: waterCurrentDash 0.85s linear infinite;
+    }
+
+    /* Lapisan partikel gelembung udara (tanpa riak air) */
+    .fx-layer {
+      position: absolute;
+      inset: 4px;
+      pointer-events: none;
+      z-index: 18;
+      overflow: hidden;
+    }
+
+    .trail-bubble {
+      position: absolute;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 32%, rgba(255, 255, 255, 0.95), rgba(186, 233, 255, 0.55));
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      transform: translate(-50%, -50%) scale(1);
+      pointer-events: none;
+      animation: trailBubbleDrift 0.72s ease-out forwards;
+    }
+
+    @keyframes trailBubbleDrift {
+      0% {
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 0.92;
+      }
+      100% {
+        transform: translate(calc(-50% + var(--bx, 0px)), calc(-50% + var(--by, -16px))) scale(0.2);
+        opacity: 0;
+      }
+    }
+
+    .splash-bubble {
+      position: absolute;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #FFFFFF, #BBE9FF);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      transform: translate(-50%, -50%) scale(0.6);
+      pointer-events: none;
+      animation: splashBubbleRise 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes splashBubbleRise {
+      0% {
+        transform: translate(-50%, -50%) scale(0.5);
+        opacity: 0;
+      }
+      20% {
+        opacity: 0.95;
+      }
+      100% {
+        transform: translate(calc(-50% + var(--sx, 0px)), calc(-50% + var(--sy, -24px))) scale(1.15);
+        opacity: 0;
+      }
+    }
+
+    /* Lapisan animasi ikan di atas grid */
+    .swim-layer {
+      position: absolute;
+      inset: 4px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    #swimming-fish {
+      position: absolute;
+      width: 11.4%;
+      height: 11.4%;
+      transform-origin: center center;
+      will-change: left, top, transform;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .fish-visual-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center center;
+      will-change: transform;
+    }
+
+    #swimming-fish img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    @keyframes tailWiggle {
+      0%, 100% { transform: rotate(-6deg); }
+      50% { transform: rotate(7deg); }
+    }
+
+    @keyframes idleStartHover {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-1.5px) rotate(-2deg); }
+    }
+
+    .fish-tail {
+      transform-box: fill-box;
+      transform-origin: right center;
+      animation: tailWiggle 0.55s ease-in-out infinite;
+    }
+
+    .fish-idle-start .fish-visual-wrap {
+      animation: idleStartHover 1.4s ease-in-out infinite;
+    }
+
+    .fish-blend-fallback {
+      mix-blend-mode: multiply;
+    }
+
+    .fish-swimming .fish-tail {
+      animation-duration: 0.14s;
+    }
+
+    /* Mengambang tegak menghadap ke kiri di dalam mangkuk akuarium saat menang */
+    @keyframes inBowlOrganicFloat {
+      0%, 100% {
+        transform: translate(0px, 0px) scaleX(-1) rotate(-2deg);
+      }
+      35% {
+        transform: translate(-1.2px, -2.2px) scaleX(-1) rotate(2deg);
+      }
+      70% {
+        transform: translate(1px, -1px) scaleX(-1) rotate(-1deg);
+      }
+    }
+
+    #swimming-fish.fish-in-bowl .fish-visual-wrap {
+      animation: inBowlOrganicFloat 2.4s ease-in-out infinite;
+    }
+
+    #swimming-fish.fish-in-bowl .fish-tail {
+      animation-duration: 0.48s;
+    }
+
+    /* Gelembung internal SVG akuarium */
+    @keyframes bubbleFloat {
+      0% { transform: translateY(0) scale(0.75); opacity: 0; }
+      25% { opacity: 0.95; }
+      100% { transform: translateY(-22px) scale(1.25); opacity: 0; }
+    }
+
+    .win-bubble {
+      opacity: 0;
+    }
+    .is-won .win-bubble-1 { animation: bubbleFloat 1.6s ease-out infinite 0.1s; }
+    .is-won .win-bubble-2 { animation: bubbleFloat 1.9s ease-out infinite 0.5s; }
+    .is-won .win-bubble-3 { animation: bubbleFloat 1.5s ease-out infinite 0.9s; }
+
+    /* Banner Kemenangan di bawah papan (tidak menutupi akuarium) */
+    .win-banner {
+      width: 100%;
+      background: #FFFFFF;
+      color: #1E446B;
+      border: 2px solid #9CC7E8;
+      border-radius: 16px;
+      padding: 12px 18px;
+      box-shadow: 0 10px 24px rgba(43, 84, 126, 0.14);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      animation: popCard 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .win-banner.open {
+      display: flex;
+    }
+
+    @keyframes popCard {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .win-title {
+      font-size: 1.02rem;
+      font-weight: 800;
+      color: #1E446B;
+    }
+
+    .win-subtitle {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: #4A739C;
+      margin-top: 2px;
+    }
+
+    .win-replay-btn {
+      border: none;
+      background: #4593D1;
+      color: #FFFFFF;
+      font-size: 0.92rem;
+      font-weight: 700;
+      padding: 10px 20px;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 0 #2B547E;
+      transition: transform 0.14s ease, filter 0.14s ease;
+      flex-shrink: 0;
+    }
+
+    .win-replay-btn:hover {
+      filter: brightness(1.06);
+    }
+
+    .win-replay-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #2B547E;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="game-shell">
+    <!-- Bilah Atas Minimalis: Tombol Restart Tanpa Background & Penghitung Langkah -->
+    <div class="top-hud">
+      <button class="reset-icon-btn" id="btn-reset" title="Restart & Acak Ulang" aria-label="Restart">
+        <div class="svg-fallback" id="reset-svg-fallback"></div>
+        <img id="reset-img" alt="Restart" style="display:none;" />
+      </button>
+
+      <div class="moves-badge" aria-live="polite">
+        Langkah: <span id="moves-count">0</span>
+      </div>
+    </div>
+
+    <!-- Bingkai Luar & Papan Grid 4x4 -->
+    <div class="outer-frame">
+      <div class="board-container" id="board-container">
+        <div class="grid-slots" id="grid-slots"></div>
+        <div class="fx-layer" id="fx-layer"></div>
+        <div class="swim-layer" id="swim-layer"></div>
+      </div>
+    </div>
+
+    <!-- Banner Kemenangan di Bawah Papan -->
+    <div class="win-banner" id="win-banner">
+      <div>
+        <div class="win-title">Puzzle Selesai!</div>
+        <div class="win-subtitle" id="win-moves-summary">Selesai dalam 0 langkah!</div>
+      </div>
+      <button class="win-replay-btn" id="btn-play-again">Main Lagi</button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. KONSTANTA WARNA & UKURAN LINTASAN SERAGAM (START, PIPA GESER, FINISH)
+     * =========================================================================
+     */
+    const PIPE_COLOR = '#4593D1';
+    const PIPE_STROKE_WIDTH = 25; // Seragam 25px pada viewBox 100x100 di Start, Ubin Geser, & Finish
+
+    const DRIVE_ASSETS = {
+      start: [
+        'https://lh3.googleusercontent.com/d/1y_9BIBwYSaViP3pfFTm5oLLpFKzkLCCR=w512',
+        'https://drive.google.com/thumbnail?id=1y_9BIBwYSaViP3pfFTm5oLLpFKzkLCCR&sz=w512',
+        'https://drive.google.com/uc?export=view&id=1y_9BIBwYSaViP3pfFTm5oLLpFKzkLCCR'
+      ],
+      fish: [
+        'https://lh3.googleusercontent.com/d/1QNPYLvUJtljO3lf8misX6mgqtfcbXVMl=w512',
+        'https://drive.google.com/thumbnail?id=1QNPYLvUJtljO3lf8misX6mgqtfcbXVMl&sz=w512',
+        'https://drive.google.com/uc?export=view&id=1QNPYLvUJtljO3lf8misX6mgqtfcbXVMl'
+      ],
+      aquarium: [
+        'https://lh3.googleusercontent.com/d/1QOb3dnwJE6hOtr6MztAzAzx_Y7jWnZ6C=w512',
+        'https://drive.google.com/thumbnail?id=1QOb3dnwJE6hOtr6MztAzAzx_Y7jWnZ6C&sz=w512',
+        'https://drive.google.com/uc?export=view&id=1QOb3dnwJE6hOtr6MztAzAzx_Y7jWnZ6C'
+      ],
+      reset: [
+        'https://lh3.googleusercontent.com/d/1gOXhWfO49Apjx_n0Tnj_nZXf1UWek4jb=w256',
+        'https://drive.google.com/thumbnail?id=1gOXhWfO49Apjx_n0Tnj_nZXf1UWek4jb&sz=w256',
+        'https://drive.google.com/uc?export=view&id=1gOXhWfO49Apjx_n0Tnj_nZXf1UWek4jb'
+      ]
+    };
+
+    let processedFishPngDataUrl = null;
+    let processedResetPngDataUrl = null;
+    let processedAquariumPngDataUrl = null;
+
+    function createResetSVG() {
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="50" cy="50" r="42" fill="${PIPE_COLOR}" stroke="#2B547E" stroke-width="4"/>
+          <path d="M 67 45 A 19 19 0 1 1 56 32" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+          <polygon points="55,21 71,33 53,41" fill="#FFFFFF"/>
+        </svg>
+      `;
+    }
+
+    /**
+     * Menghapus latar belakang gambar menjadi PNG transparan bertepi halus
+     * menggunakan BFS Flood-Fill dari tepi gambar + anti-aliasing tepi.
+     */
+    function removeBackgroundToPNG(img) {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) return null;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+
+      let imageData;
+      try {
+        imageData = ctx.getImageData(0, 0, w, h);
+      } catch (err) {
+        return null;
+      }
+
+      const data = imageData.data;
+      const total = w * h;
+
+      const bgPalette = [];
+      const addSampleColor = (px, py) => {
+        const idx = (py * w + px) * 4;
+        if (data[idx + 3] < 20) return;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const exists = bgPalette.some(
+          (c) => Math.hypot(r - c.r, g - c.g, b - c.b) < 22
+        );
+        if (!exists && bgPalette.length < 12) {
+          bgPalette.push({ r, g, b });
+        }
+      };
+
+      const stepX = Math.max(1, Math.floor(w / 24));
+      const stepY = Math.max(1, Math.floor(h / 24));
+      for (let x = 0; x < w; x += stepX) {
+        addSampleColor(x, 0);
+        addSampleColor(x, h - 1);
+      }
+      for (let y = 0; y < h; y += stepY) {
+        addSampleColor(0, y);
+        addSampleColor(w - 1, y);
+      }
+
+      if (bgPalette.length === 0) {
+        bgPalette.push({ r: 255, g: 255, b: 255 });
+      }
+
+      const minBgDistance = (r, g, b) => {
+        let minD = Infinity;
+        for (let i = 0; i < bgPalette.length; i++) {
+          const c = bgPalette[i];
+          const d = Math.hypot(r - c.r, g - c.g, b - c.b);
+          if (d < minD) minD = d;
+        }
+        return minD;
+      };
+
+      const hardTol = 48;
+      const softTol = 68;
+      const visited = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let head = 0;
+      let tail = 0;
+
+      const enqueueIfBg = (x, y) => {
+        const p = y * w + x;
+        if (visited[p]) return;
+        const idx = p * 4;
+        const alpha = data[idx + 3];
+        if (alpha === 0) {
+          visited[p] = 1;
+          queue[tail++] = p;
+          return;
+        }
+        const dist = minBgDistance(data[idx], data[idx + 1], data[idx + 2]);
+        if (dist <= hardTol) {
+          visited[p] = 1;
+          data[idx + 3] = 0;
+          queue[tail++] = p;
+        } else if (dist <= softTol) {
+          visited[p] = 1;
+          const ratio = (dist - hardTol) / (softTol - hardTol);
+          data[idx + 3] = Math.round(alpha * ratio * ratio);
+        }
+      };
+
+      for (let x = 0; x < w; x++) {
+        enqueueIfBg(x, 0);
+        enqueueIfBg(x, h - 1);
+      }
+      for (let y = 1; y < h - 1; y++) {
+        enqueueIfBg(0, y);
+        enqueueIfBg(w - 1, y);
+      }
+
+      while (head < tail) {
+        const p = queue[head++];
+        const x = p % w;
+        const y = (p - x) / w;
+
+        if (x > 0) enqueueIfBg(x - 1, y);
+        if (x < w - 1) enqueueIfBg(x + 1, y);
+        if (y > 0) enqueueIfBg(x, y - 1);
+        if (y < h - 1) enqueueIfBg(x, y + 1);
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+      return canvas.toDataURL('image/png');
+    }
+
+    function bindAssetImage(imgEl, fallbackDiv, key) {
+      if (!imgEl) return;
+
+      if (key === 'fish' || key === 'reset' || key === 'aquarium') {
+        const urls = DRIVE_ASSETS[key] || [];
+        const isFish = key === 'fish';
+        const isReset = key === 'reset';
+        const blendClass = isFish ? 'fish-blend-fallback' : (isReset ? 'reset-blend-fallback' : '');
+        let index = 0;
+
+        const loadPlainFallback = () => {
+          let plainIdx = 0;
+          const tryPlain = () => {
+            if (plainIdx >= urls.length) {
+              imgEl.style.display = 'none';
+              if (fallbackDiv) fallbackDiv.style.display = 'block';
+              return;
+            }
+            imgEl.onload = () => {
+              if (imgEl.naturalWidth <= 2 && imgEl.naturalHeight <= 2) {
+                tryPlain();
+              } else {
+                if (blendClass) imgEl.classList.add(blendClass);
+                imgEl.style.display = 'block';
+                if (fallbackDiv) fallbackDiv.style.display = 'none';
+              }
+            };
+            imgEl.onerror = () => tryPlain();
+            imgEl.src = urls[plainIdx++];
+          };
+          tryPlain();
+        };
+
+        const tryLoadCors = () => {
+          if (index >= urls.length) {
+            loadPlainFallback();
+            return;
+          }
+          const probe = new Image();
+          probe.crossOrigin = 'anonymous';
+          probe.onload = () => {
+            if (probe.naturalWidth <= 2 && probe.naturalHeight <= 2) {
+              tryLoadCors();
+              return;
+            }
+            const cleanPng = removeBackgroundToPNG(probe);
+            if (cleanPng) {
+              if (isFish) processedFishPngDataUrl = cleanPng;
+              else if (isReset) processedResetPngDataUrl = cleanPng;
+              else processedAquariumPngDataUrl = cleanPng;
+
+              if (blendClass) imgEl.classList.remove(blendClass);
+              imgEl.src = cleanPng;
+              imgEl.style.display = 'block';
+              if (fallbackDiv) fallbackDiv.style.display = 'none';
+            } else {
+              loadPlainFallback();
+            }
+          };
+          probe.onerror = () => tryLoadCors();
+          probe.src = urls[index++];
+        };
+
+        const cachedDataUrl = isFish
+          ? processedFishPngDataUrl
+          : (isReset ? processedResetPngDataUrl : processedAquariumPngDataUrl);
+
+        if (cachedDataUrl) {
+          imgEl.src = cachedDataUrl;
+          imgEl.style.display = 'block';
+          if (fallbackDiv) fallbackDiv.style.display = 'none';
+        } else {
+          tryLoadCors();
+        }
+        return;
+      }
+
+      const urls = DRIVE_ASSETS[key] || [];
+      let index = 0;
+
+      const tryLoadNext = () => {
+        if (index >= urls.length) {
+          imgEl.style.display = 'none';
+          if (fallbackDiv) fallbackDiv.style.display = 'block';
+          return;
+        }
+        imgEl.src = urls[index++];
+      };
+
+      imgEl.onload = () => {
+        if (imgEl.naturalWidth <= 2 && imgEl.naturalHeight <= 2) {
+          tryLoadNext();
+        } else {
+          imgEl.style.display = 'block';
+          if (fallbackDiv) fallbackDiv.style.display = 'none';
+        }
+      };
+
+      imgEl.onerror = () => {
+        tryLoadNext();
+      };
+
+      tryLoadNext();
+    }
+
+    /**
+     * =========================================================================
+     * 2. KONSTANTA GRID 4x4 & LOGIKA KONEKSI PIPA
+     * =========================================================================
+     */
+    const GRID_SIZE = 4;
+    const START_INDEX = 0;  // Baris 0, Kolom 0
+    const GOAL_INDEX = 14;  // Baris 3, Kolom 2
+    const CELL_STEP = 25.06; // Selaras dengan width: calc(25% - 2px)
+
+    const OPPOSITE_DIR = { N: 'S', S: 'N', E: 'W', W: 'E' };
+    const DIR_DELTA = {
+      N: { dr: -1, dc: 0 },
+      E: { dr: 0, dc: 1 },
+      S: { dr: 1, dc: 0 },
+      W: { dr: 0, dc: -1 }
+    };
+
+    const PIPE_CONNECTIONS = {
+      H: ['W', 'E'],
+      V: ['N', 'S'],
+      SW: ['W', 'S'],
+      NE: ['N', 'E'],
+      NW: ['N', 'W'],
+      SE: ['S', 'E'],
+      CROSS: ['N', 'S', 'E', 'W'],
+      EMPTY: []
+    };
+
+    /**
+     * Susunan Solusi identik dengan referensi PDF + 1 ubin pengecoh (SE) di baris bawah:
+     * Baris 0: [START]   [H]       [SW]      [EMPTY]
+     * Baris 1: [EMPTY]   [KOSONG]  [V]       [EMPTY]
+     * Baris 2: [EMPTY]   [EMPTY]   [NE]      [SW]
+     * Baris 3: [KOSONG]  [SE]      [GOAL]    [NW]
+     */
+    const SOLVED_LAYOUT = [
+      { id: 'start', type: 'START', fixed: true },     // (0,0)
+      { id: 't1', type: 'H', fixed: false },          // (0,1)
+      { id: 't2', type: 'SW', fixed: false },         // (0,2)
+      { id: 't3', type: 'EMPTY', fixed: false },      // (0,3)
+
+      { id: 't4', type: 'EMPTY', fixed: false },      // (1,0)
+      null,                                           // (1,1) Slot kosong 1
+      { id: 't5', type: 'V', fixed: false },          // (1,2)
+      { id: 't6', type: 'EMPTY', fixed: false },      // (1,3)
+
+      { id: 't7', type: 'EMPTY', fixed: false },      // (2,0)
+      { id: 't8', type: 'EMPTY', fixed: false },      // (2,1)
+      { id: 't9', type: 'NE', fixed: false },         // (2,2)
+      { id: 't10', type: 'SW', fixed: false },        // (2,3)
+
+      null,                                           // (3,0) Slot kosong 2
+      { id: 't11', type: 'SE', fixed: false },        // (3,1) Pengecoh (tidak masuk kanan Goal)
+      { id: 'goal', type: 'GOAL', fixed: true },      // (3,2)
+      { id: 't12', type: 'NW', fixed: false }         // (3,3)
+    ];
+
+    let boardState = [];
+    let moveCount = 0;
+    let isLocked = false;
+    let isWon = false;
+    let swimAnimFrame = null;
+    let bowlBubbleTimer = null;
+
+    const tileElements = new Map();
+    let fishElement = null;
+    let fishVisualWrap = null;
+
+    const gridSlotsEl = document.getElementById('grid-slots');
+    const fxLayerEl = document.getElementById('fx-layer');
+    const swimLayerEl = document.getElementById('swim-layer');
+    const winBannerEl = document.getElementById('win-banner');
+    const movesCountEl = document.getElementById('moves-count');
+    const winMovesSummaryEl = document.getElementById('win-moves-summary');
+
+    /**
+     * =========================================================================
+     * 3. GENERATOR SVG PRESISI (UKURAN 25px & WARNA #4593D1 SERAGAM DI SEMUA UBIN)
+     * =========================================================================
+     */
+    function createBoltsSVG() {
+      const corners = [
+        { cx: 18, cy: 18 },
+        { cx: 82, cy: 18 },
+        { cx: 18, cy: 82 },
+        { cx: 82, cy: 82 }
+      ];
+
+      return corners.map(({ cx, cy }) => {
+        const r = 7.4;
+        const points = [];
+        for (let i = 0; i < 6; i++) {
+          const rad = (Math.PI / 3) * i - Math.PI / 2;
+          points.push(`${(cx + r * Math.cos(rad)).toFixed(2)},${(cy + r * Math.sin(rad)).toFixed(2)}`);
+        }
+        return `
+          <g>
+            <polygon points="${points.join(' ')}" fill="#A9CEEC" stroke="${PIPE_COLOR}" stroke-width="1.35" stroke-linejoin="round" />
+            <line x1="${cx - 2.6}" y1="${cy - 2.6}" x2="${cx + 2.6}" y2="${cy + 2.6}" stroke="${PIPE_COLOR}" stroke-width="1.3" stroke-linecap="round" />
+            <line x1="${cx + 2.6}" y1="${cy - 2.6}" x2="${cx - 2.6}" y2="${cy + 2.6}" stroke="${PIPE_COLOR}" stroke-width="1.3" stroke-linecap="round" />
+          </g>
+        `;
+      }).join('');
+    }
+
+    function createFishSVG() {
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <g class="fish-tail">
+            <path d="M 33 50 C 20 35, 11 33, 14 45 C 16 49, 16 51, 14 55 C 11 67, 20 65, 33 50 Z"
+                  fill="#1955A6" stroke="#143D7A" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M 30 50 L 17 42 M 30 50 L 16 50 M 30 50 L 17 58"
+                  stroke="#4B92E5" stroke-width="1.2" stroke-linecap="round"/>
+          </g>
+          <path d="M 41 32 C 44 21, 56 20, 62 31 Z" fill="#1955A6" stroke="#143D7A" stroke-width="1.4" stroke-linejoin="round"/>
+          <path d="M 43 68 C 45 77, 54 77, 58 68 Z" fill="#1955A6" stroke="#143D7A" stroke-width="1.4" stroke-linejoin="round"/>
+          <path d="M 61 67 C 64 74, 70 73, 72 65 Z" fill="#1955A6" stroke="#143D7A" stroke-width="1.3" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="fishGrad" x1="0%" y1="0%" x2="100%" y2="80%">
+              <stop offset="0%" stop-color="#FFD43B"/>
+              <stop offset="55%" stop-color="#FFA91B"/>
+              <stop offset="100%" stop-color="#F77F00"/>
+            </linearGradient>
+            <clipPath id="fishClip">
+              <path d="M 30 50 C 33 32, 54 27, 73 35 C 83 39, 90 46, 90 50 C 90 54, 83 61, 73 65 C 54 73, 33 68, 30 50 Z"/>
+            </clipPath>
+          </defs>
+          <g clip-path="url(#fishClip)">
+            <rect x="28" y="25" width="65" height="50" fill="url(#fishGrad)"/>
+            <path d="M 42 26 C 40 42, 40 58, 42 74 L 48 74 C 46 58, 46 42, 48 26 Z" fill="#184B94"/>
+            <path d="M 55 26 C 53 42, 53 58, 55 74 L 62 74 C 60 58, 60 42, 62 26 Z" fill="#184B94"/>
+            <path d="M 69 28 C 67 42, 67 58, 69 72 L 73 72 C 71 58, 71 42, 73 28 Z" fill="#184B94"/>
+          </g>
+          <path d="M 30 50 C 33 32, 54 27, 73 35 C 83 39, 90 46, 90 50 C 90 54, 83 61, 73 65 C 54 73, 33 68, 30 50 Z"
+                fill="none" stroke="#E06D00" stroke-width="1.2"/>
+          <path d="M 59 53 C 53 51, 49 56, 53 61 C 57 63, 62 59, 61 54 Z" fill="#1955A6" stroke="#143D7A" stroke-width="1.1"/>
+          <circle cx="79" cy="45" r="3.4" fill="#1A2B4C"/>
+          <circle cx="80.1" cy="43.9" r="1.2" fill="#FFFFFF"/>
+          <path d="M 83 53 Q 85.5 55.5 88 53" fill="none" stroke="#9E3D00" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      `;
+    }
+
+    /**
+     * SVG Dasar Start (4 baut heksagonal + lingkaran biru tengah)
+     */
+    function getStartBaseSVG() {
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          ${createBoltsSVG()}
+          <circle cx="50" cy="50" r="19" fill="${PIPE_COLOR}" />
+        </svg>
+      `;
+    }
+
+    /**
+     * Overlay Lintasan Keluar Start: pipa horizontal warna #4593D1 setebal 25px
+     * tepat di atas aset apa pun sehingga ukuran & warna identik 100% dengan ubin geser
+     */
+    function getStartPipeOverlaySVG() {
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <path d="M 50 50 L 100 50" fill="none" stroke="${PIPE_COLOR}" stroke-width="${PIPE_STROKE_WIDTH}" stroke-linecap="butt" stroke-linejoin="round" />
+          <path class="pipe-highlight" d="M 50 50 L 100 50" fill="none" stroke="${PIPE_COLOR}" stroke-width="0" stroke-linecap="round" />
+          <circle cx="50" cy="50" r="19" fill="${PIPE_COLOR}" />
+        </svg>
+      `;
+    }
+
+    /**
+     * SVG Dasar Finish / Aquarium (4 baut heksagonal)
+     */
+    function getGoalBaseSVG() {
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          ${createBoltsSVG()}
+        </svg>
+      `;
+    }
+
+    /**
+     * Overlay Lintasan Masuk Finish (sisi kanan x=72..100):
+     * Menggunakan <path d="M 100 50 L 72 50" fill="none" stroke="#4593D1" stroke-width="25" stroke-linecap="butt" stroke-linejoin="round" />
+     * yang dirender DI ATAS gambar/mangkuk tepi kanan agar ketebalan 25px & warna #4593D1 menyatu 100%
+     * tanpa celah, tanpa perbedaan ketebalan, dan tanpa perbedaan warna dengan ubin (3,3) di kanannya!
+     */
+    function getGoalPipeOverlaySVG() {
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <path d="M 100 50 L 73 50" fill="none" stroke="${PIPE_COLOR}" stroke-width="${PIPE_STROKE_WIDTH}" stroke-linecap="butt" stroke-linejoin="round" />
+          <path class="pipe-highlight" d="M 100 50 L 73 50" fill="none" stroke="${PIPE_COLOR}" stroke-width="0" stroke-linecap="round" />
+          <!-- Kelengkungan tepi kanan mangkuk kaca di atas ujung pipa agar terlihat masuk alami ke dalam mangkuk -->
+          <path d="M 67 27 C 79 39, 79 62, 65 73" fill="none" stroke="#89C9E8" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+      `;
+    }
+
+    /**
+     * SVG Mangkuk Kaca Akuarium di tengah ubin Finish (cx="50", cy="54")
+     */
+    function getAquariumBowlSVG() {
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <clipPath id="bowlClip">
+              <path d="M 33 27 L 67 27 C 79 39, 79 62, 65 73 L 35 73 C 21 62, 21 39, 33 27 Z" />
+            </clipPath>
+            <linearGradient id="waterGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#CBEFFF" stop-opacity="0.88"/>
+              <stop offset="100%" stop-color="#9BE0FC" stop-opacity="0.94"/>
+            </linearGradient>
+          </defs>
+          <g>
+            <g clip-path="url(#bowlClip)">
+              <rect x="20" y="25" width="60" height="50" fill="#EEF9FF" />
+              <path d="M 20 38 Q 36 35, 50 38 T 80 38 L 80 76 L 20 76 Z" fill="url(#waterGrad)" />
+              <path d="M 22 38 Q 36 35, 50 38 T 78 38" fill="none" stroke="#85D2F2" stroke-width="1.2" />
+              <ellipse cx="50" cy="72.5" rx="18" ry="3.2" fill="#7AC8E8" />
+              <ellipse cx="41" cy="71" rx="2.7" ry="1.7" fill="#F2B8B5" stroke="#D18F8B" stroke-width="0.6"/>
+              <ellipse cx="44.8" cy="71.6" rx="2.1" ry="1.3" fill="#E8A5A1" stroke="#C4807C" stroke-width="0.6"/>
+              <path d="M 55 72 C 53 65, 48 63, 43 60" fill="none" stroke="#38B261" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M 58 72 C 58 63, 55 57, 52 52" fill="none" stroke="#2D9E53" stroke-width="1.9" stroke-linecap="round"/>
+              <path d="M 60 72 C 63 64, 62 56, 60 49" fill="none" stroke="#45C46F" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M 62 72 C 66 66, 68 62, 70 58" fill="none" stroke="#38B261" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="31" cy="49" r="2.2" fill="#FFFFFF" fill-opacity="0.8" />
+              <circle cx="33.5" cy="56" r="1.4" fill="#FFFFFF" fill-opacity="0.75" />
+              <circle cx="30" cy="61" r="1.1" fill="#FFFFFF" fill-opacity="0.7" />
+              <circle class="win-bubble win-bubble-1" cx="46" cy="58" r="2.2" fill="#FFFFFF" />
+              <circle class="win-bubble win-bubble-2" cx="54" cy="54" r="2.8" fill="#FFFFFF" />
+              <circle class="win-bubble win-bubble-3" cx="61" cy="60" r="1.9" fill="#FFFFFF" />
+            </g>
+            <path d="M 33 27 L 67 27 C 79 39, 79 62, 65 73 L 35 73 C 21 62, 21 39, 33 27 Z"
+                  fill="none" stroke="#89C9E8" stroke-width="1.7" stroke-linejoin="round" />
+            <ellipse cx="50" cy="27" rx="17" ry="2.2" fill="#E6F6FF" stroke="#89C9E8" stroke-width="1.4" />
+            <path d="M 28 38 C 25 46, 25 55, 29 63" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+          </g>
+        </svg>
+      `;
+    }
+
+    /**
+     * SVG Lintasan Ubin Geser (stroke="#4593D1" & stroke-width="25" identik 100% dengan Start & Finish)
+     */
+    function getMovablePipeSVG(type) {
+      if (type === 'EMPTY') {
+        return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"></svg>`;
+      }
+
+      let pathD = '';
+      switch (type) {
+        case 'H':
+          pathD = 'M 0 50 L 100 50';
+          break;
+        case 'V':
+          pathD = 'M 50 0 L 50 100';
+          break;
+        case 'SW':
+          pathD = 'M 0 50 L 32 50 Q 50 50 50 68 L 50 100';
+          break;
+        case 'NE':
+          pathD = 'M 50 0 L 50 32 Q 50 50 68 50 L 100 50';
+          break;
+        case 'NW':
+          pathD = 'M 50 0 L 50 32 Q 50 50 32 50 L 0 50';
+          break;
+        case 'SE':
+          pathD = 'M 50 100 L 50 68 Q 50 50 68 50 L 100 50';
+          break;
+        case 'CROSS':
+          pathD = 'M 0 50 L 100 50 M 50 0 L 50 100';
+          break;
+      }
+
+      return `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <path class="pipe-main" d="${pathD}" fill="none" stroke="${PIPE_COLOR}" stroke-width="${PIPE_STROKE_WIDTH}" stroke-linecap="butt" stroke-linejoin="round" />
+          <path class="pipe-highlight" d="${pathD}" fill="none" stroke="${PIPE_COLOR}" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 4. PEMBANGUNAN DOM & PENGATURAN POSISI AWAL IKAN
+     * =========================================================================
+     */
+    function buildDOM() {
+      gridSlotsEl.innerHTML = '';
+      swimLayerEl.innerHTML = '';
+      fxLayerEl.innerHTML = '';
+      tileElements.clear();
+
+      // Bind tombol Restart kustom tanpa background
+      const resetFallback = document.getElementById('reset-svg-fallback');
+      const resetImg = document.getElementById('reset-img');
+      if (resetFallback) resetFallback.innerHTML = createResetSVG();
+      bindAssetImage(resetImg, resetFallback, 'reset');
+
+      // Buat elemen setiap ubin dari SOLVED_LAYOUT
+      SOLVED_LAYOUT.forEach((item) => {
+        if (!item) return;
+
+        const tileEl = document.createElement('div');
+        tileEl.className = `tile ${item.fixed ? 'tile-fixed' : 'tile-movable'}`;
+        tileEl.dataset.id = item.id;
+
+        if (item.type === 'START') {
+          const stack = document.createElement('div');
+          stack.className = 'fixed-tile-stack';
+
+          const baseSvg = document.createElement('div');
+          baseSvg.className = 'layer-base-svg';
+          baseSvg.innerHTML = getStartBaseSVG();
+
+          const assetImg = document.createElement('img');
+          assetImg.className = 'tile-asset-img';
+          assetImg.alt = 'Start Tile';
+          assetImg.style.display = 'none';
+
+          // Overlay pipa keluar #4593D1 setebal 25px agar warna dan ketebalannya identik 100%
+          const pipeOverlay = document.createElement('div');
+          pipeOverlay.className = 'layer-pipe-overlay';
+          pipeOverlay.innerHTML = getStartPipeOverlaySVG();
+
+          stack.appendChild(baseSvg);
+          stack.appendChild(assetImg);
+          stack.appendChild(pipeOverlay);
+          tileEl.appendChild(stack);
+
+          bindAssetImage(assetImg, null, 'start');
+        } else if (item.type === 'GOAL') {
+          const stack = document.createElement('div');
+          stack.className = 'fixed-tile-stack';
+
+          // Lapisan 1 (z-index: 1): 4 baut heksagonal
+          const baseSvg = document.createElement('div');
+          baseSvg.className = 'layer-base-svg';
+          baseSvg.innerHTML = getGoalBaseSVG();
+
+          // Lapisan 2 (z-index: 3): mangkuk akuarium SVG cadangan
+          const bowlForeground = document.createElement('div');
+          bowlForeground.className = 'layer-bowl-foreground';
+          bowlForeground.innerHTML = getAquariumBowlSVG();
+
+          // Lapisan 3 (z-index: 4): aset gambar Aquarium dari Google Drive (jika berhasil dimuat)
+          const assetImg = document.createElement('img');
+          assetImg.className = 'tile-asset-img';
+          assetImg.alt = 'Aquarium Tile';
+          assetImg.style.display = 'none';
+          assetImg.style.zIndex = '4';
+
+          // Lapisan 4 (z-index: 5): Overlay pipa masuk sisi kanan (#4593D1, stroke-width="25")
+          // Menutup stub pipa pada gambar Google Drive maupun SVG agar ukuran & warna 100% identik
+          const goalPipeOverlay = document.createElement('div');
+          goalPipeOverlay.className = 'layer-pipe-overlay';
+          goalPipeOverlay.innerHTML = getGoalPipeOverlaySVG();
+
+          stack.appendChild(baseSvg);
+          stack.appendChild(bowlForeground);
+          stack.appendChild(assetImg);
+          stack.appendChild(goalPipeOverlay);
+          tileEl.appendChild(stack);
+
+          bindAssetImage(assetImg, bowlForeground, 'aquarium');
+        } else {
+          const svgWrap = document.createElement('div');
+          svgWrap.className = 'svg-fallback';
+          svgWrap.innerHTML = getMovablePipeSVG(item.type);
+          tileEl.appendChild(svgWrap);
+          attachTileInteractions(tileEl, item.id);
+        }
+
+        gridSlotsEl.appendChild(tileEl);
+        tileElements.set(item.id, tileEl);
+      });
+
+      // Buat elemen ikan berenang
+      fishElement = document.createElement('div');
+      fishElement.id = 'swimming-fish';
+      fishElement.className = 'fish-idle-start';
+
+      fishVisualWrap = document.createElement('div');
+      fishVisualWrap.className = 'fish-visual-wrap';
+
+      const fishSvgFallback = document.createElement('div');
+      fishSvgFallback.className = 'svg-fallback';
+      fishSvgFallback.innerHTML = createFishSVG();
+
+      const fishImg = document.createElement('img');
+      fishImg.alt = 'Ikan';
+      fishImg.style.display = 'none';
+
+      fishVisualWrap.appendChild(fishSvgFallback);
+      fishVisualWrap.appendChild(fishImg);
+      fishElement.appendChild(fishVisualWrap);
+      swimLayerEl.appendChild(fishElement);
+
+      bindAssetImage(fishImg, fishSvgFallback, 'fish');
+      resetFishPosition();
+    }
+
+    function resetFishPosition() {
+      if (swimAnimFrame) {
+        cancelAnimationFrame(swimAnimFrame);
+        swimAnimFrame = null;
+      }
+      if (bowlBubbleTimer) {
+        clearInterval(bowlBubbleTimer);
+        bowlBubbleTimer = null;
+      }
+      if (fxLayerEl) {
+        fxLayerEl.innerHTML = '';
+      }
+      if (!fishElement) return;
+
+      fishElement.classList.remove('fish-swimming', 'fish-in-bowl');
+      fishElement.classList.add('fish-idle-start');
+
+      // Posisi awal ikan di tengah lubang biru ubin Start (0,0) -> (12.5%, 12.5%)
+      const halfFishBox = 5.7;
+      fishElement.style.left = `${(12.5 - halfFishBox).toFixed(2)}%`;
+      fishElement.style.top = `${(12.5 - halfFishBox).toFixed(2)}%`;
+      fishElement.style.transform = 'rotate(0deg) scale(1, 1)';
+    }
+
+    function updateMovesDisplay() {
+      if (movesCountEl) {
+        movesCountEl.textContent = String(moveCount);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 5. INTERAKSI SLIDING PUZZLE (KLIK/TAP, SWIPE/DRAG & KEYBOARD PANAH)
+     * =========================================================================
+     */
+    function getEmptyNeighbors(idx) {
+      const r = Math.floor(idx / GRID_SIZE);
+      const c = idx % GRID_SIZE;
+      const neighbors = [];
+
+      Object.entries(DIR_DELTA).forEach(([dir, { dr, dc }]) => {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) {
+          const nIdx = nr * GRID_SIZE + nc;
+          if (boardState[nIdx] === null) {
+            neighbors.push({ idx: nIdx, dir });
+          }
+        }
+      });
+
+      return neighbors;
+    }
+
+    function updateBoardLayout() {
+      boardState.forEach((tile, idx) => {
+        if (!tile) return;
+        const el = tileElements.get(tile.id);
+        if (!el) return;
+
+        const r = Math.floor(idx / GRID_SIZE);
+        const c = idx % GRID_SIZE;
+        el.style.left = `${(c * CELL_STEP).toFixed(2)}%`;
+        el.style.top = `${(r * CELL_STEP).toFixed(2)}%`;
+
+        if (!tile.fixed) {
+          const canMove = !isLocked && !isWon && getEmptyNeighbors(idx).length > 0;
+          el.classList.toggle('can-slide', canMove);
+        }
+      });
+    }
+
+    function slideTileById(tileId, preferredDir = null) {
+      if (isLocked || isWon) return false;
+
+      const currentIdx = boardState.findIndex((t) => t && t.id === tileId);
+      if (currentIdx === -1) return false;
+
+      const tile = boardState[currentIdx];
+      if (!tile || tile.fixed) return false;
+
+      const emptyNeighbors = getEmptyNeighbors(currentIdx);
+      if (emptyNeighbors.length === 0) return false;
+
+      let chosen = emptyNeighbors[0];
+      if (preferredDir) {
+        const matched = emptyNeighbors.find((n) => n.dir === preferredDir);
+        if (matched) chosen = matched;
+      }
+
+      boardState[chosen.idx] = tile;
+      boardState[currentIdx] = null;
+
+      moveCount += 1;
+      updateMovesDisplay();
+      updateBoardLayout();
+      evaluateVictory();
+      return true;
+    }
+
+    function slideByKeyboardDir(moveDir) {
+      if (isLocked || isWon) return;
+      // Cari ubin geser pertama yang dapat bergeser ke arah moveDir
+      for (let idx = 0; idx < boardState.length; idx++) {
+        const tile = boardState[idx];
+        if (!tile || tile.fixed) continue;
+        const emptyNeighbors = getEmptyNeighbors(idx);
+        const match = emptyNeighbors.find((n) => n.dir === moveDir);
+        if (match) {
+          slideTileById(tile.id, moveDir);
+          return;
+        }
+      }
+    }
+
+    function attachTileInteractions(tileEl, tileId) {
+      let startX = 0;
+      let startY = 0;
+      let pointerActive = false;
+
+      tileEl.addEventListener('pointerdown', (e) => {
+        if (isLocked || isWon) return;
+        pointerActive = true;
+        startX = e.clientX;
+        startY = e.clientY;
+      });
+
+      tileEl.addEventListener('pointerup', (e) => {
+        if (!pointerActive) return;
+        pointerActive = false;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 14) {
+          const dir = Math.abs(dx) > Math.abs(dy)
+            ? (dx > 0 ? 'E' : 'W')
+            : (dy > 0 ? 'S' : 'N');
+          slideTileById(tileId, dir);
+        } else {
+          slideTileById(tileId, null);
+        }
+      });
+
+      tileEl.addEventListener('pointercancel', () => {
+        pointerActive = false;
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 6. PELACAKAN JALUR PIPA (WAJIB MASUK DARI SISI KANAN AQUARIUM)
+     * =========================================================================
+     */
+    function getCellCenterPercent(idx) {
+      const r = Math.floor(idx / GRID_SIZE);
+      const c = idx % GRID_SIZE;
+      return {
+        x: c * CELL_STEP + 12.45,
+        y: r * CELL_STEP + 12.45
+      };
+    }
+
+    function getEdgeMidpointPercent(idx, dir) {
+      const center = getCellCenterPercent(idx);
+      const half = 12.53;
+      switch (dir) {
+        case 'N': return { x: center.x, y: center.y - half };
+        case 'S': return { x: center.x, y: center.y + half };
+        case 'E': return { x: center.x + half, y: center.y };
+        case 'W': return { x: center.x - half, y: center.y };
+        default: return center;
+      }
+    }
+
+    function tracePipeToRightSideOfAquarium() {
+      const startCenter = getCellCenterPercent(START_INDEX);
+      const waypoints = [
+        { x: startCenter.x + 2.8, y: startCenter.y }
+      ];
+      const visitedIndices = [START_INDEX];
+
+      let currIdx = START_INDEX;
+      let exitDir = 'E'; // Start (0,0) keluar ke arah Timur (kanan)
+
+      const maxSteps = GRID_SIZE * GRID_SIZE + 2;
+      for (let step = 0; step < maxSteps; step++) {
+        const delta = DIR_DELTA[exitDir];
+        const nr = Math.floor(currIdx / GRID_SIZE) + delta.dr;
+        const nc = (currIdx % GRID_SIZE) + delta.dc;
+
+        if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) {
+          return null;
+        }
+
+        const nextIdx = nr * GRID_SIZE + nc;
+        const nextTile = boardState[nextIdx];
+        if (!nextTile) return null;
+
+        const entryDir = OPPOSITE_DIR[exitDir];
+
+        // Cek apakah mencapai ubin Aquarium (3,2)
+        if (nextTile.type === 'GOAL') {
+          // ATURAN MUTLAK: Ikan hanya bisa masuk dari SISI KANAN ('E') ubin Aquarium!
+          if (entryDir !== 'E') {
+            return null;
+          }
+
+          visitedIndices.push(nextIdx);
+          const rightEdge = getEdgeMidpointPercent(nextIdx, 'E');
+          const goalCenter = getCellCenterPercent(nextIdx);
+          // Posisi akhir ikan tepat di tengah air mangkuk kaca akuarium
+          const bowlCenter = { x: goalCenter.x - 0.6, y: goalCenter.y + 1.2 };
+
+          waypoints.push(rightEdge);
+          waypoints.push({ x: goalCenter.x + 4.5, y: bowlCenter.y });
+          waypoints.push(bowlCenter);
+
+          return {
+            waypoints,
+            visitedIndices,
+            bowlCenter
+          };
+        }
+
+        if (nextTile.fixed || nextTile.type === 'EMPTY') {
+          return null;
+        }
+
+        const connections = PIPE_CONNECTIONS[nextTile.type] || [];
+        if (!connections.includes(entryDir)) {
+          return null;
+        }
+
+        // Tentukan arah keluar berikutnya
+        let nextExitDir = null;
+        if (nextTile.type === 'CROSS') {
+          nextExitDir = exitDir;
+        } else {
+          nextExitDir = connections.find((d) => d !== entryDir);
+        }
+        if (!nextExitDir) return null;
+
+        visitedIndices.push(nextIdx);
+        waypoints.push(getEdgeMidpointPercent(nextIdx, entryDir));
+        waypoints.push(getCellCenterPercent(nextIdx));
+
+        currIdx = nextIdx;
+        exitDir = nextExitDir;
+      }
+
+      return null;
+    }
+
+    /**
+     * =========================================================================
+     * 7. ANIMASI PENYELESAIAN NATURAL (CATMULL-ROM SPLINE, FLIP HORIZONTAL
+     *    SETIAP BELOKAN KIRI/KANAN AGAR TIDAK TERBALIK DI AKUARIUM)
+     * =========================================================================
+     */
+    function spawnTrailBubble(xPct, yPct) {
+      if (!fxLayerEl) return;
+      const b = document.createElement('div');
+      b.className = 'trail-bubble';
+      const sizePx = (3.5 + Math.random() * 4.5).toFixed(1);
+      b.style.width = `${sizePx}px`;
+      b.style.height = `${sizePx}px`;
+      b.style.left = `${(xPct + (Math.random() - 0.5) * 1.6).toFixed(2)}%`;
+      b.style.top = `${(yPct + (Math.random() - 0.5) * 1.6).toFixed(2)}%`;
+      b.style.setProperty('--bx', `${((Math.random() - 0.5) * 14).toFixed(1)}px`);
+      b.style.setProperty('--by', `${(-8 - Math.random() * 14).toFixed(1)}px`);
+      fxLayerEl.appendChild(b);
+      setTimeout(() => b.remove(), 750);
+    }
+
+    function spawnAquariumSplashBubbles(centerX, centerY) {
+      if (!fxLayerEl) return;
+
+      for (let i = 0; i < 9; i++) {
+        setTimeout(() => {
+          if (!isWon || !fxLayerEl) return;
+          const b = document.createElement('div');
+          b.className = 'splash-bubble';
+          const sizePx = (3 + Math.random() * 4.5).toFixed(1);
+          b.style.width = `${sizePx}px`;
+          b.style.height = `${sizePx}px`;
+          b.style.left = `${(centerX + (Math.random() - 0.5) * 6.5).toFixed(2)}%`;
+          b.style.top = `${(centerY + (Math.random() - 0.5) * 3.5).toFixed(2)}%`;
+          b.style.setProperty('--sx', `${((Math.random() - 0.5) * 12).toFixed(1)}px`);
+          b.style.setProperty('--sy', `${(-14 - Math.random() * 16).toFixed(1)}px`);
+          fxLayerEl.appendChild(b);
+          setTimeout(() => b.remove(), 1100);
+        }, i * 65);
+      }
+
+      bowlBubbleTimer = setInterval(() => {
+        if (!isWon || !fxLayerEl) return;
+        const b = document.createElement('div');
+        b.className = 'splash-bubble';
+        const sizePx = (2.8 + Math.random() * 3).toFixed(1);
+        b.style.width = `${sizePx}px`;
+        b.style.height = `${sizePx}px`;
+        b.style.left = `${(centerX - 1.5 + (Math.random() - 0.5) * 5).toFixed(2)}%`;
+        b.style.top = `${(centerY - 1.5).toFixed(2)}%`;
+        b.style.setProperty('--sx', `${((Math.random() - 0.5) * 6).toFixed(1)}px`);
+        b.style.setProperty('--sy', `${(-12 - Math.random() * 10).toFixed(1)}px`);
+        fxLayerEl.appendChild(b);
+        setTimeout(() => b.remove(), 1100);
+      }, 1350);
+    }
+
+    function buildSmoothArcSpline(rawPoints) {
+      const pts = [rawPoints[0]];
+      for (let i = 1; i < rawPoints.length; i++) {
+        const prev = pts[pts.length - 1];
+        if (Math.hypot(rawPoints[i].x - prev.x, rawPoints[i].y - prev.y) > 0.2) {
+          pts.push(rawPoints[i]);
+        }
+      }
+
+      if (pts.length < 2) return null;
+
+      const p0 = {
+        x: pts[0].x - (pts[1].x - pts[0].x),
+        y: pts[0].y - (pts[1].y - pts[0].y)
+      };
+      const pLast = pts[pts.length - 1];
+      const pPrev = pts[pts.length - 2];
+      const pN = {
+        x: pLast.x + (pLast.x - pPrev.x),
+        y: pLast.y + (pLast.y - pPrev.y)
+      };
+      const ctrl = [p0, ...pts, pN];
+
+      const catmull = (a, b, c, d, t) => {
+        const t2 = t * t;
+        const t3 = t2 * t;
+        return 0.5 * (
+          2 * b +
+          (-a + c) * t +
+          (2 * a - 5 * b + 4 * c - d) * t2 +
+          (-a + 3 * b - 3 * c + d) * t3
+        );
+      };
+
+      const samples = [];
+      const stepsPerSeg = 22;
+      let cumDist = 0;
+
+      for (let i = 0; i < ctrl.length - 3; i++) {
+        const a = ctrl[i];
+        const b = ctrl[i + 1];
+        const c = ctrl[i + 2];
+        const d = ctrl[i + 3];
+
+        const startStep = i === 0 ? 0 : 1;
+        for (let s = startStep; s <= stepsPerSeg; s++) {
+          const t = s / stepsPerSeg;
+          const x = catmull(a.x, b.x, c.x, d.x, t);
+          const y = catmull(a.y, b.y, c.y, d.y, t);
+
+          if (samples.length > 0) {
+            const prev = samples[samples.length - 1];
+            const dist = Math.hypot(x - prev.x, y - prev.y);
+            cumDist += dist;
+          }
+          samples.push({ x, y, dist: cumDist, dx: 1, dy: 0, angle: 0, turnFactor: 0 });
+        }
+      }
+
+      const totalDist = cumDist;
+
+      for (let i = 0; i < samples.length; i++) {
+        const prev = samples[Math.max(0, i - 1)];
+        const next = samples[Math.min(samples.length - 1, i + 1)];
+        const dx = next.x - prev.x;
+        const dy = next.y - prev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        samples[i].dx = dx / len;
+        samples[i].dy = dy / len;
+        samples[i].angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+      }
+
+      for (let i = 1; i < samples.length - 1; i++) {
+        let dAng = samples[i + 1].angle - samples[i - 1].angle;
+        while (dAng > 180) dAng -= 360;
+        while (dAng < -180) dAng += 360;
+        samples[i].turnFactor = Math.min(1, Math.abs(dAng) / 38);
+      }
+
+      const timeWeights = [0];
+      let totalWeight = 0;
+      for (let i = 1; i < samples.length; i++) {
+        const segDist = samples[i].dist - samples[i - 1].dist;
+        const progress = samples[i].dist / Math.max(0.001, totalDist);
+        const cornerSlowdown = 1 + samples[i].turnFactor * 0.42;
+        const bowlDrag = progress > 0.84 ? 1 + ((progress - 0.84) / 0.16) * 1.15 : 1;
+        totalWeight += segDist * cornerSlowdown * bowlDrag;
+        timeWeights.push(totalWeight);
+      }
+
+      for (let i = 0; i < samples.length; i++) {
+        samples[i].normTime = totalWeight > 0 ? timeWeights[i] / totalWeight : 0;
+      }
+
+      return { samples, totalDist };
+    }
+
+    function sampleSplineAtNormTime(spline, u) {
+      const { samples } = spline;
+      if (u <= 0) return samples[0];
+      if (u >= 1) return samples[samples.length - 1];
+
+      let lo = 0;
+      let hi = samples.length - 1;
+      while (lo < hi - 1) {
+        const mid = (lo + hi) >> 1;
+        if (samples[mid].normTime <= u) lo = mid;
+        else hi = mid;
+      }
+
+      const s0 = samples[lo];
+      const s1 = samples[hi];
+      const span = s1.normTime - s0.normTime;
+      const localT = span > 0 ? (u - s0.normTime) / span : 0;
+
+      const dx = s0.dx + (s1.dx - s0.dx) * localT;
+      const dy = s0.dy + (s1.dy - s0.dy) * localT;
+      const len = Math.hypot(dx, dy) || 1;
+
+      return {
+        x: s0.x + (s1.x - s0.x) * localT,
+        y: s0.y + (s1.y - s0.y) * localT,
+        dx: dx / len,
+        dy: dy / len,
+        dist: s0.dist + (s1.dist - s0.dist) * localT
+      };
+    }
+
+    function evaluateVictory() {
+      const pathData = tracePipeToRightSideOfAquarium();
+      if (!pathData) return;
+
+      isWon = true;
+      isLocked = true;
+      updateBoardLayout();
+
+      // Nyalakan aliran arus cahaya halus di sepanjang pipa #4593D1 yang terhubung (Start, Ubin Geser, & Finish)
+      pathData.visitedIndices.forEach((idx) => {
+        const tile = boardState[idx];
+        if (!tile) return;
+        const el = tileElements.get(tile.id);
+        const hl = el?.querySelector('.pipe-highlight');
+        if (hl) {
+          hl.setAttribute('stroke', '#74C2FA');
+          hl.setAttribute('stroke-width', '9');
+          hl.setAttribute('stroke-opacity', '0.45');
+          hl.classList.add('pipe-flow-stream');
+        }
+      });
+
+      animateNaturalFishSwim(pathData, () => {
+        const goalEl = tileElements.get('goal');
+        if (goalEl) goalEl.classList.add('is-won');
+        if (winMovesSummaryEl) {
+          winMovesSummaryEl.textContent = `Selesai dalam ${moveCount} langkah!`;
+        }
+        winBannerEl.classList.add('open');
+      });
+    }
+
+    function animateNaturalFishSwim(pathData, onDone) {
+      const spline = buildSmoothArcSpline(pathData.waypoints);
+      if (!fishElement || !spline) return;
+
+      fishElement.classList.remove('fish-idle-start');
+      fishElement.classList.add('fish-swimming');
+
+      const startPt = spline.samples[0];
+      const windUpMs = 260;
+      const swimMs = Math.max(1650, (spline.totalDist / 34) * 1000);
+      const settleMs = 340;
+      const totalDurationMs = windUpMs + swimMs + settleMs;
+
+      let startTime = null;
+      let targetFacingX = 1;   // +1 = menghadap kanan, -1 = menghadap kiri
+      let currentFacingX = 1;  // Interpolasi flip horizontal mulus
+      let smoothedPitch = 0;   // Kemiringan vertikal halus (-90..+90 derajat)
+      let lastBubbleTime = 0;
+      let splashTriggered = false;
+
+      const halfFishBox = 5.7;
+
+      function frame(ts) {
+        if (!startTime) startTime = ts;
+        const elapsed = ts - startTime;
+
+        // FASE 1: Tolakan awal di Start (tanpa riak air)
+        if (elapsed < windUpMs) {
+          const p = elapsed / windUpMs;
+          const pullBack = Math.sin(p * Math.PI) * 1.4;
+          const squashX = 1 - Math.sin(p * Math.PI) * 0.08;
+          const squashY = 1 + Math.sin(p * Math.PI) * 0.06;
+          const tilt = -Math.sin(p * Math.PI) * 5.5;
+
+          fishElement.style.left = `${(startPt.x - pullBack - halfFishBox).toFixed(2)}%`;
+          fishElement.style.top = `${(startPt.y - halfFishBox).toFixed(2)}%`;
+          fishElement.style.transform = `rotate(${tilt.toFixed(1)}deg) scale(${squashX.toFixed(3)}, ${squashY.toFixed(3)})`;
+
+          swimAnimFrame = requestAnimationFrame(frame);
+          return;
+        }
+
+        // FASE 2: Berenang organik mengikuti kurva & berbalik horizontal setiap belok kiri/kanan
+        const swimElapsed = elapsed - windUpMs;
+        if (swimElapsed < swimMs) {
+          const rawT = Math.min(1, swimElapsed / swimMs);
+          const easedU = rawT < 0.5
+            ? 2 * rawT * rawT
+            : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+
+          const sample = sampleSplineAtNormTime(spline, easedU);
+
+          if (sample.dx > 0.14) {
+            targetFacingX = 1;
+          } else if (sample.dx < -0.14) {
+            targetFacingX = -1;
+          }
+
+          currentFacingX += (targetFacingX - currentFacingX) * 0.24;
+          const safeScaleX = Math.abs(currentFacingX) < 0.12
+            ? (targetFacingX >= 0 ? 0.12 : -0.12)
+            : currentFacingX;
+
+          const absDx = Math.max(0.001, Math.abs(sample.dx));
+          const rawPitchDeg = (Math.atan2(sample.dy, absDx) * 180) / Math.PI;
+          smoothedPitch += (rawPitchDeg - smoothedPitch) * 0.24;
+
+          const facingSign = safeScaleX >= 0 ? 1 : -1;
+          const phase = swimElapsed * 0.024;
+          const wiggleDeg = Math.sin(phase) * 6.0;
+          const finalTiltDeg = (smoothedPitch + wiggleDeg) * facingSign;
+
+          const stretchX = 1 + Math.cos(phase * 2) * 0.032;
+          const stretchY = 1 - Math.cos(phase * 2) * 0.028;
+
+          let baseScale = 1;
+          if (easedU > 0.80) {
+            const enterProgress = (easedU - 0.80) / 0.20;
+            baseScale = 1 - enterProgress * 0.36;
+          }
+
+          if (easedU > 0.86 && !splashTriggered) {
+            splashTriggered = true;
+            spawnAquariumSplashBubbles(pathData.bowlCenter.x, pathData.bowlCenter.y);
+          }
+
+          if (ts - lastBubbleTime > 95 && easedU < 0.92) {
+            lastBubbleTime = ts;
+            const tailX = sample.x - sample.dx * 4.2;
+            const tailY = sample.y - sample.dy * 4.2;
+            spawnTrailBubble(tailX, tailY);
+          }
+
+          fishElement.style.left = `${(sample.x - halfFishBox).toFixed(2)}%`;
+          fishElement.style.top = `${(sample.y - halfFishBox).toFixed(2)}%`;
+          fishElement.style.transform = `rotate(${finalTiltDeg.toFixed(1)}deg) scale(${(safeScaleX * baseScale * stretchX).toFixed(3)}, ${(baseScale * stretchY).toFixed(3)})`;
+
+          swimAnimFrame = requestAnimationFrame(frame);
+          return;
+        }
+
+        // FASE 3: Pendaratan tegak di tengah mangkuk akuarium (menghadap kiri, perut di bawah)
+        const settleT = Math.min(1, (elapsed - windUpMs - swimMs) / settleMs);
+        const easeOutCubic = 1 - Math.pow(1 - settleT, 3);
+
+        currentFacingX += (-1 - currentFacingX) * 0.35;
+        const currTilt = smoothedPitch * (1 - easeOutCubic) * -1;
+        const finalScale = 0.64 - Math.sin(settleT * Math.PI) * 0.025;
+
+        fishElement.style.left = `${(pathData.bowlCenter.x - halfFishBox).toFixed(2)}%`;
+        fishElement.style.top = `${(pathData.bowlCenter.y - halfFishBox).toFixed(2)}%`;
+        fishElement.style.transform = `rotate(${currTilt.toFixed(1)}deg) scale(${(currentFacingX * finalScale).toFixed(3)}, ${finalScale.toFixed(3)})`;
+
+        if (elapsed < totalDurationMs) {
+          swimAnimFrame = requestAnimationFrame(frame);
+        } else {
+          fishElement.classList.remove('fish-swimming');
+          fishElement.classList.add('fish-in-bowl');
+          fishElement.style.left = `${(pathData.bowlCenter.x - halfFishBox).toFixed(2)}%`;
+          fishElement.style.top = `${(pathData.bowlCenter.y - halfFishBox).toFixed(2)}%`;
+          fishElement.style.transform = 'scale(0.62) rotate(0deg)';
+          if (onDone) onDone();
+        }
+      }
+
+      swimAnimFrame = requestAnimationFrame(frame);
+    }
+
+    /**
+     * =========================================================================
+     * 8. SHUFFLE (25-35 LANGKAH ACAK VALID) & RESET PAPAN PERMAINAN
+     * =========================================================================
+     */
+    function clearWinState() {
+      isWon = false;
+      isLocked = false;
+      moveCount = 0;
+      updateMovesDisplay();
+      winBannerEl.classList.remove('open');
+
+      const goalEl = tileElements.get('goal');
+      if (goalEl) goalEl.classList.remove('is-won');
+
+      tileElements.forEach((el) => {
+        const hl = el.querySelector('.pipe-highlight');
+        if (hl) {
+          hl.setAttribute('stroke', PIPE_COLOR);
+          hl.setAttribute('stroke-width', '0');
+          hl.classList.remove('pipe-flow-stream');
+        }
+      });
+
+      resetFishPosition();
+    }
+
+    function shuffleBoard() {
+      clearWinState();
+      boardState = SOLVED_LAYOUT.map((item) => (item ? { ...item } : null));
+
+      const stepCount = 25 + Math.floor(Math.random() * 11);
+      let prevTileId = null;
+
+      for (let s = 0; s < stepCount; s++) {
+        const candidates = [];
+        for (let idx = 0; idx < boardState.length; idx++) {
+          const tile = boardState[idx];
+          if (!tile || tile.fixed || tile.id === prevTileId) continue;
+          getEmptyNeighbors(idx).forEach((emp) => {
+            candidates.push({ from: idx, to: emp.idx, id: tile.id });
+          });
+        }
+        if (candidates.length === 0) break;
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        boardState[pick.to] = boardState[pick.from];
+        boardState[pick.from] = null;
+        prevTileId = pick.id;
+      }
+
+      if (tracePipeToRightSideOfAquarium() !== null) {
+        shuffleBoard();
+        return;
+      }
+
+      updateBoardLayout();
+    }
+
+    document.getElementById('btn-reset').addEventListener('click', () => shuffleBoard());
+    document.getElementById('btn-play-again').addEventListener('click', () => shuffleBoard());
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp') { e.preventDefault(); slideByKeyboardDir('N'); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); slideByKeyboardDir('S'); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); slideByKeyboardDir('W'); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); slideByKeyboardDir('E'); }
+    });
+
+    function initGame() {
+      buildDOM();
+      shuffleBoard();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initGame);
+    } else {
+      initGame();
+    }
+  </script>
+</body>
+</html>
+```
